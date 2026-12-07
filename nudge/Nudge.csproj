@@ -50,6 +50,28 @@
     <Compile Include="Nudge.cs" />
   </ItemGroup>
 
+  <!-- Shared localization (DooDesch.Localization.L10n) for the standalone build. A contributor checkout without the
+       private Workspace builds without it and shows the English text. Must come after the Compile Remove above. -->
+  <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)../../Workspace/build/L10n.props')">
+    <DefineConstants>$(DefineConstants);NUDGE_L10N</DefineConstants>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)../../Workspace/build/L10n.props" Condition="Exists('$(MSBuildThisFileDirectory)../../Workspace/build/L10n.props')" />
+  <!-- L10n reads the game's language from PlayerPrefs, so the localized standalone build also needs UnityEngine. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../Workspace/build/L10n.props')">
+    <Reference Include="Il2CppInterop.Runtime">
+      <HintPath>$(MelonLoaderPath)/Il2CppInterop.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2Cppmscorlib">
+      <HintPath>$(WorkspaceLibPath)/il2cpp/game/Il2Cppmscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(WorkspaceLibPath)/il2cpp/game/UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
   <ItemGroup>
     <Reference Include="MelonLoader">
       <HintPath>$(MelonLoaderPath)/MelonLoader.dll</HintPath>

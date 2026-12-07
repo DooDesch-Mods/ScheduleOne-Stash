@@ -49,6 +49,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+#if FULLHOUSE_L10N
+using DooDesch.Localization;
+#endif
 using MelonLoader;
 using UnityEngine;
 
@@ -149,8 +152,14 @@ namespace DooDesch.FullHouse
             try
             {
                 var cat = MelonPreferences.CreateCategory("FullHouse", "FullHouse");
+#if FULLHOUSE_L10N
+                // The host mod links DooDesch.Localization.L10n and defines FULLHOUSE_L10N; without it the English text is used.
+                _capEntry = cat.CreateEntry("Capacity", DefaultCapacity, L10n.T("Max lobby players"),
+                    L10n.T("Maximum co-op players FullHouse seats (2-250). Values above 32 are unsupported and may destabilise the game."));
+#else
                 _capEntry = cat.CreateEntry("Capacity", DefaultCapacity, "Max lobby players",
                     "Maximum co-op players FullHouse seats (2-250). Values above 32 are unsupported and may destabilise the game.");
+#endif
             }
             catch (Exception e) { MelonLogger.Warning("[FullHouse] preference registration failed: " + e.Message); }
 
@@ -437,7 +446,11 @@ namespace DooDesch.FullHouse
                 {
                     var text = legacyTitle.GetType().GetProperty("text", BindingFlags.Public | BindingFlags.Instance);
                     if (text == null) { WarnOnce("title-text", "[FullHouse] LobbyTitle has no text property - the lobby title keeps the vanilla cap."); return; }
+#if FULLHOUSE_L10N
+                    text.SetValue(legacyTitle, L10n.T("Lobby ({0}/{1})", count, cap));
+#else
                     text.SetValue(legacyTitle, "Lobby (" + count + "/" + cap + ")");
+#endif
                     return;
                 }
 
