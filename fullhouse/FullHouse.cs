@@ -30,6 +30,7 @@
 using Il2CppScheduleOne.Networking;
 using Il2CppScheduleOne.UI.Multiplayer;
 using Il2CppScheduleOne.DevUtilities;
+using Il2CppScheduleOne.Persistence;
 using Il2CppSteamworks;
 using Il2Cpp;                       // SteamManager (global-namespace Steamworks.NET helper)
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -39,12 +40,14 @@ using FishyTransport = Il2CppFishySteamworks.FishySteamworks;
 using ScheduleOne.Networking;
 using ScheduleOne.UI.Multiplayer;
 using ScheduleOne.DevUtilities;
+using ScheduleOne.Persistence;
 using Steamworks;
 using FishyTransport = FishySteamworks.FishySteamworks;
 #endif
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
@@ -160,8 +163,10 @@ namespace DooDesch.FullHouse
                 Patch(h, typeof(SteamLobbyService), "Initialize", postfix: nameof(Service_Initialize_Postfix));
                 Patch(h, typeof(SteamLobbyService), "UpdateLobbyMembers", prefix: nameof(Service_UpdateLobbyMembers_Prefix));
                 Patch(h, typeof(SteamLobbyService), "CreateLobby", prefix: nameof(Service_CreateLobby_Prefix));
-                Patch(h, typeof(SteamLobbyService), "OnLobbyCreated", postfix: nameof(Service_OnLobbyCreated_Postfix));
-                Patch(h, typeof(SteamLobbyService), "OnLobbyEntered", postfix: nameof(Service_OnLobbyEntered_Postfix));
+                // 0.4.8 renamed the two Steam callbacks (OnLobbyCreated -> LobbyCreated, OnLobbyEntered -> LobbyEntered);
+                // the newer name is tried first, the 0.4.7 name is the fallback.
+                Patch(h, typeof(SteamLobbyService), new[] { "LobbyCreated", "OnLobbyCreated" }, postfix: nameof(Service_OnLobbyCreated_Postfix));
+                Patch(h, typeof(SteamLobbyService), new[] { "LobbyEntered", "OnLobbyEntered" }, postfix: nameof(Service_OnLobbyEntered_Postfix));
                 Patch(h, typeof(SteamLobbyService), "OpenInviteUI", prefix: nameof(Service_OpenInviteUI_Prefix));
                 Patch(h, typeof(SteamLobbyService), "LeaveLobby", postfix: nameof(Service_LeaveLobby_Postfix));
                 Patch(h, typeof(LobbyInterface), "Start", postfix: nameof(LobbyInterface_Start_Postfix));
@@ -173,10 +178,20 @@ namespace DooDesch.FullHouse
         }
 
         private static void Patch(HarmonyLib.Harmony h, Type type, string method,
+            string prefix = null, string postfix = null) =>
+            Patch(h, type, new[] { method }, prefix, postfix);
+
+        /// <summary>Patches the first of <paramref name="methods"/> that the running game has (newest name first).</summary>
+        private static void Patch(HarmonyLib.Harmony h, Type type, string[] methods,
             string prefix = null, string postfix = null)
         {
-            var target = AccessTools.Method(type, method);
-            if (target == null) { MelonLogger.Warning($"[FullHouse] {type.Name}.{method} not found - skipped."); return; }
+            MethodBase target = null;
+            foreach (var m in methods)
+            {
+                target = AccessTools.Method(type, m);
+                if (target != null) break;
+            }
+            if (target == null) { MelonLogger.Warning($"[FullHouse] {type.Name}.{string.Join("|", methods)} not found - skipped."); return; }
             h.Patch(target, prefix: Hook(prefix), postfix: Hook(postfix));
         }
 
@@ -403,19 +418,55 @@ namespace DooDesch.FullHouse
             catch (Exception e) { MelonLogger.Warning("[FullHouse] UI coroutine start failed: " + e.Message); }
         }
 
-        /// <summary>Vanilla UpdateUI writes the title as "Lobby (n/4)". Re-apply it with the effective cap. This runs
-        /// on every lobby change (UpdateUI is subscribed to Lobby.OnLobbyChange), which is why no separate hook on
-        /// that event is needed any more.</summary>
+        /// <summary>Vanilla UpdateUI writes the title with a hard-coded capacity of 4. Re-apply it with the effective
+        /// cap. This runs on every lobby change (UpdateUI is subscribed to Lobby.OnLobbyChange), which is why no
+        /// separate hook on that event is needed. 0.4.7 has a TextMeshPro field LobbyTitle ("Lobby (n/4)"); 0.4.8 has
+        /// a localized title (_lobbyTitle) with a "Capacity" placeholder. Each exists in only one version, so both
+        /// are reached by name.</summary>
         private static void LobbyInterface_UpdateUI_Postfix(LobbyInterface __instance)
         {
             try
             {
+                if (__instance == null) return;
                 var lobby = Singleton<Lobby>.Instance;
                 int count = lobby != null ? lobby.PlayerCount : 0;
-                if (__instance?.LobbyTitle != null)
-                    __instance.LobbyTitle.text = "Lobby (" + count + "/" + EffectiveCap + ")";
+                int cap = EffectiveCap;
+
+                var legacyTitle = ReadMember(__instance, "LobbyTitle");
+                if (legacyTitle != null)
+                {
+                    var text = legacyTitle.GetType().GetProperty("text", BindingFlags.Public | BindingFlags.Instance);
+                    if (text == null) { WarnOnce("title-text", "[FullHouse] LobbyTitle has no text property - the lobby title keeps the vanilla cap."); return; }
+                    text.SetValue(legacyTitle, "Lobby (" + count + "/" + cap + ")");
+                    return;
+                }
+
+                var localizedTitle = ReadMember(__instance, "_lobbyTitle");
+                var setReplacement = localizedTitle?.GetType().GetMethod("SetReplacement",
+                    BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(string), typeof(string) }, null);
+                if (setReplacement == null) { WarnOnce("title-localized", "[FullHouse] lobby title not found (LobbyTitle / _lobbyTitle.SetReplacement) - the title keeps the vanilla cap."); return; }
+                setReplacement.Invoke(localizedTitle, new object[] { "Capacity", cap.ToString() });
             }
             catch (Exception e) { MelonLogger.Warning("[FullHouse] title sync failed: " + e.Message); }
+        }
+
+        private static readonly HashSet<string> Warned = new HashSet<string>();
+
+        /// <summary>Logs a warning once per key, so a hook that runs on every lobby change cannot flood the log.</summary>
+        private static void WarnOnce(string key, string message)
+        {
+            if (Warned.Add(key)) MelonLogger.Warning(message);
+        }
+
+        /// <summary>Reads a property or field by name, public or not. Null when this game version has no such member.</summary>
+        private static object ReadMember(object owner, string name)
+        {
+            if (owner == null) return null;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var t = owner.GetType();
+            var p = t.GetProperty(name, flags);
+            if (p != null && p.GetIndexParameters().Length == 0) return p.GetValue(owner);
+            return t.GetField(name, flags)?.GetValue(owner);
         }
 
         /// <summary>Vanilla hides the invite button once PlayerCount reaches 4. Re-decide against the effective cap.
@@ -427,9 +478,26 @@ namespace DooDesch.FullHouse
             {
                 var lobby = Singleton<Lobby>.Instance;
                 if (lobby == null || __instance?.InviteButton == null) return;
-                __instance.InviteButton.gameObject.SetActive(lobby.IsHost && lobby.PlayerCount < EffectiveCap);
+                __instance.InviteButton.gameObject.SetActive(CanInvite(lobby));
             }
             catch (Exception e) { MelonLogger.Warning("[FullHouse] invite button sync failed: " + e.Message); }
+        }
+
+        /// <summary>Whether the invite button shows. 0.4.7: host with a free seat. 0.4.8 moved that rule into
+        /// Lobby.CanCurrentlyInvite (host, no lobby while in a game scene, under 4 players, no create or join in
+        /// flight), so the same rules apply here with the effective cap in place of the literal 4.</summary>
+        private static bool CanInvite(Lobby lobby)
+        {
+            bool hasCanCurrentlyInvite = typeof(Lobby).GetMethod("CanCurrentlyInvite",
+                BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null) != null;
+            if (!hasCanCurrentlyInvite) return lobby.IsHost && lobby.PlayerCount < EffectiveCap;
+
+            if (lobby.IsInLobby && !lobby.IsHost) return false;
+            if (!lobby.IsInLobby && Singleton<LoadManager>.Instance.IsInGameScene) return false;
+            if (lobby.PlayerCount >= EffectiveCap) return false;
+            if (ReadMember(lobby, "IsLobbyCreationInProgress") is true) return false;
+            if (ReadMember(lobby, "IsLobbyJoinInProgress") is true) return false;
+            return true;
         }
 
         /// <summary>Wait for the Lobby singleton, defensively grow the seat array, then clone the lobby's slot
@@ -456,26 +524,43 @@ namespace DooDesch.FullHouse
             if (ui == null) return;
             try
             {
-                var slots = ui.PlayerSlots;
-                if (slots == null || slots.Length == 0) { MelonLogger.Warning("[FullHouse] lobby PlayerSlots not found."); return; }
-                int have = slots.Length;
+                // PlayerSlots is RectTransform[] on 0.4.7 and LobbyEntryUI[] on 0.4.8. The element type is read from the
+                // member itself, so the same code grows either array.
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                var prop = typeof(LobbyInterface).GetProperty("PlayerSlots", flags);
+                var field = prop == null ? typeof(LobbyInterface).GetField("PlayerSlots", flags) : null;
+                Type arrayType = prop != null ? prop.PropertyType : field?.FieldType;
+                if (arrayType == null) { MelonLogger.Warning("[FullHouse] LobbyInterface.PlayerSlots not found - lobby UI not grown."); return; }
+
+                var slots = new List<Component>();
+                if (ReadMember(ui, "PlayerSlots") is IEnumerable existing)
+                    foreach (var o in existing) if (o is Component c) slots.Add(c);
+                if (slots.Count == 0) { MelonLogger.Warning("[FullHouse] lobby PlayerSlots not found."); return; }
+                int have = slots.Count;
                 if (have >= target)
                 {
                     RefreshPlayers(ui);
                     return;
                 }
 
+                Type elementType = arrayType.IsArray ? arrayType.GetElementType() : arrayType.GetGenericArguments()[0];
                 var template = slots[have - 1];
-                var parent = template.parent;
-                var grown = new RectTransform[target];
-                for (int i = 0; i < have; i++) grown[i] = slots[i];
+                var parent = template.transform.parent;
+                var getComponent = typeof(GameObject).GetMethod("GetComponent", Type.EmptyTypes).MakeGenericMethod(elementType);
                 for (int i = have; i < target; i++)
                 {
                     var clone = UnityEngine.Object.Instantiate(template.gameObject, parent, false);
                     clone.name = template.gameObject.name + " (" + i + ")";
-                    grown[i] = clone.GetComponent<RectTransform>();
+                    var comp = getComponent.Invoke(clone, null) as Component;
+                    if (comp == null) { MelonLogger.Warning($"[FullHouse] cloned lobby slot {i} has no {elementType.Name} - lobby UI not grown."); return; }
+                    slots.Add(comp);
                 }
-                ui.PlayerSlots = grown;
+
+                var grown = Array.CreateInstance(elementType, target);
+                for (int i = 0; i < target; i++) grown.SetValue(slots[i], i);
+                // Il2CppReferenceArray<T> wraps a managed T[] through its constructor; on Mono the array is assigned as is.
+                object value = arrayType.IsArray ? grown : Activator.CreateInstance(arrayType, grown);
+                if (prop != null) prop.SetValue(ui, value); else field.SetValue(ui, value);
 
                 // A freshly-cloned slot defaults to ACTIVE. Vanilla only hides an empty seat inside UpdatePlayers
                 // (ClearPlayer -> SetActive(false)), and that only re-runs on a lobby change - so when the panel opens
