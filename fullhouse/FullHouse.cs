@@ -46,6 +46,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using HarmonyLib;
+#if FULLHOUSE_L10N
+using DooDesch.Localization;
+#endif
 using MelonLoader;
 using UnityEngine;
 
@@ -146,8 +149,14 @@ namespace DooDesch.FullHouse
             try
             {
                 var cat = MelonPreferences.CreateCategory("FullHouse", "FullHouse");
+#if FULLHOUSE_L10N
+                // The host mod links DooDesch.Localization.L10n and defines FULLHOUSE_L10N; without it the English text is used.
+                _capEntry = cat.CreateEntry("Capacity", DefaultCapacity, L10n.T("Max lobby players"),
+                    L10n.T("Maximum co-op players FullHouse seats (2-250). Values above 32 are unsupported and may destabilise the game."));
+#else
                 _capEntry = cat.CreateEntry("Capacity", DefaultCapacity, "Max lobby players",
                     "Maximum co-op players FullHouse seats (2-250). Values above 32 are unsupported and may destabilise the game.");
+#endif
             }
             catch (Exception e) { MelonLogger.Warning("[FullHouse] preference registration failed: " + e.Message); }
 
@@ -413,7 +422,11 @@ namespace DooDesch.FullHouse
                 var lobby = Singleton<Lobby>.Instance;
                 int count = lobby != null ? lobby.PlayerCount : 0;
                 if (__instance?.LobbyTitle != null)
+#if FULLHOUSE_L10N
+                    __instance.LobbyTitle.text = L10n.T("Lobby ({0}/{1})", count, EffectiveCap);
+#else
                     __instance.LobbyTitle.text = "Lobby (" + count + "/" + EffectiveCap + ")";
+#endif
             }
             catch (Exception e) { MelonLogger.Warning("[FullHouse] title sync failed: " + e.Message); }
         }
