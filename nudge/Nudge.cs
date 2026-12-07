@@ -4,6 +4,9 @@
 using System;
 using System.Collections.Generic;
 using MelonLoader;
+#if NUDGE_L10N
+using DooDesch.Localization;
+#endif
 #if !NO_EXTERNAL_FETCH
 using System.Globalization;
 using System.IO;
@@ -133,9 +136,16 @@ namespace DooDesch.Nudge
                 var cat = MelonPreferences.CreateCategory("DooDesch", "DooDesch Mods");
                 // CreateEntry throws when the entry already exists, and another mod's copy of this
                 // file may have made it first.
+#if NUDGE_L10N
+                var entry = cat.GetEntry<bool>("UpdateCheck")
+                            ?? cat.CreateEntry("UpdateCheck", true, L10n.T("Update check"),
+                                L10n.T("Check on start whether your installed mods have a newer release, and say so in the console."));
+#else
+                // Embedded in a host mod without L10n: the text stays English.
                 var entry = cat.GetEntry<bool>("UpdateCheck")
                             ?? cat.CreateEntry("UpdateCheck", true, "Update check",
                                 "Check on start whether your installed mods have a newer release, and say so in the console.");
+#endif
                 return entry.Value;
             }
             catch { return true; }
