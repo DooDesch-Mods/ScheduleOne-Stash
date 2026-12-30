@@ -1,0 +1,21 @@
+<Project>
+
+  <!--
+    AvatarDistortion.props - shared bone-scale/hide distortion helper (namespace DooDesch.AvatarKit) for
+    Schedule I MelonLoader mods. Backs Personify's "Experimental" tab and Personnel's spawn-time apply.
+
+    A mod opts in with the same dual-path Exists() pair used for DooDeschUI.props, right after
+    <Project Sdk="Microsoft.NET.Sdk">:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/AvatarDistortion.props" Condition="Exists(...)" />
+        <Import Project="$(MSBuildThisFileDirectory)Workspace/build/AvatarDistortion.props" Condition="Exists(...)" />
+
+    Compiles Workspace/avatar/AvatarDistortion.cs as linked source - no extra DLL. Needs Assembly-CSharp
+    (Il2CppScheduleOne.AvatarFramework.Avatar) and UnityEngine.AnimationModule (SkinnedMeshRenderer), both already
+    referenced by the game-facing mods that would import this.
+  -->
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\avatar\AvatarDistortion.cs" Link="Avatar\AvatarDistortion.cs" />
+  </ItemGroup>
+
+</Project>

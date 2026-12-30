@@ -1,0 +1,26 @@
+<Project>
+
+  <!--
+    ScreenTransition.props - shared "eyes closed -> action -> eyes open" primitive (namespace DooDesch.Transition)
+    for Schedule I MelonLoader mods.
+
+    A mod opts in with ONE line, placed AFTER its <Compile Remove="Workspace/**/*.cs" /> ItemGroup, or CI strips the
+    linked files again:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/ScreenTransition.props"
+                Condition="Exists('$(MSBuildThisFileDirectory)../Workspace/build/ScreenTransition.props')" />
+
+    Effect: compiles Workspace/transition/{Veil,ScreenTransition}.cs into the mod assembly as linked source. No extra
+    DLL, no PackageReference. The files gate the backend themselves (#if IL2CPP / #else) and need nothing from the
+    mod's Compat/GlobalUsings. They touch only types from Assembly-CSharp, UnityEngine.CoreModule and MelonLoader,
+    which every consumer references anyway.
+
+    CS0436: do NOT import this into a mod whose DLL another consumer of it references (for example not into
+    SideHustle, because PropHunt references SideHustle.dll), or the DooDesch.Transition types exist twice.
+  -->
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\transition\Veil.cs" Link="Transition\Veil.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\transition\ScreenTransition.cs" Link="Transition\ScreenTransition.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,194 @@
+<Project>
+
+  <!--
+    Requirements.props - shared check of a mod's dependencies (namespace DooDesch.Requirements, class Require) for
+    Schedule I MelonLoader mods.
+
+    A mod opts in with ONE line, AFTER its <Compile Remove="Workspace/**/*.cs" /> ItemGroup and after WorkspaceLibPath
+    is set, as with L10n.props:
+        <Import Project="$(WorkspaceLibPath)/../build/Requirements.props"
+                Condition="Exists('$(WorkspaceLibPath)/../build/Requirements.props')" />
+
+    The list of dependencies is thunderstore/manifest.json, the file the release also uses. Before every compile the
+    target below writes each dependency except LavaGang-MelonLoader with its MelonInfo name and version to
+    obj/RequirementsManifest.g.cs. A version bump is one edit in the manifest. A missing or unreadable manifest stops
+    the build with REQ001/REQ002 instead of building silently without the check.
+
+    MelonInfo name: for DooDesch packages the package name (DooDesch-Chassis -> "Chassis"), exceptions in
+    RequirementsName below. Foreign packages need an entry (otherwise REQ004). A mod adds its own entries in its csproj
+    with the same item:
+        <RequirementsName Include="Owner-Package" Melon="MelonInfo name" Assembly="DLL name without .dll" />
+    Skip="reason" takes a package out of the check (such as a library in UserLibs that is no melon).
+    Assembly/AssemblyMono is only needed when the DLL has another name than the MelonInfo name; the check looks for
+    that file when the mod is missing.
+
+    Use in the mod:
+      - Require.Check(): runs Require.Installed for every manifest dependency, the manifest version as the hard minimum.
+        Returns the player line (all problems joined with spaces) or null.
+        One rule per dependency through new Need("Name") { ... }:
+          Minimum = "1.0.0": a lower hard minimum. Between Minimum and the manifest version the mod runs and warns in
+                             the log (Require.Recommended); Effect says what an older version gets wrong.
+          Ready, Explain, AssemblyName: as in Require.Installed.
+        Example: Require.Check(new Need("MapExpansions") { Minimum = "1.0.0", Effect = "..." }).
+      - Require.Version("Chassis", "1.8.0"): player line when the loaded mod is too old, otherwise null.
+        For a mod that is not in the manifest or is optional.
+      - Require.Installed("Sideload", "1.35.0", ready: () => Surfaces.Available, explain: asm => ...):
+        player line when the mod is not usable, otherwise null. Tells apart: not installed, in a subfolder of Mods,
+        loaded from UserLibs or Plugins, too old, loaded but not ready. Names the file.
+      - Require.Recommended("MapExpansions", "1.0.4", "employees can ignore storage in the new room"): only a log
+        warning when the mod is older; true when it is. For a version the mod can run without.
+      - Require.AddTranslations("de", table) before L10n.Register: puts the lines of this file into the translation
+        template. Without the call they are translated anyway.
+    Every check logs its details with "[Requirements]" through the logger of the mod it is compiled into.
+
+    Needs L10n (DooDesch.Localization) and imports L10n.props when the mod has not. If the mod imports L10n.props AFTER
+    this file, MSBuild reports MSB4011 (duplicate import, ignored).
+
+    The class is INTERNAL and compiled into each consumer separately, so there is no CS0436. Needs only MelonLoader.
+    Same source for IL2CPP and Mono.
+  -->
+
+  <Import Project="$(MSBuildThisFileDirectory)L10n.props" Condition="'$(DooDeschL10nImported)' != 'true'" />
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\requirements\Require.cs" Link="Requirements\Require.cs" />
+  </ItemGroup>
+
+  <!-- Thunderstore package -> MelonInfo name, where the two differ. -->
+  <ItemGroup>
+    <RequirementsName Include="LavaGang-MelonLoader" Skip="MelonLoader itself" />
+    <RequirementsName Include="ifBars-S1API_Forked" Melon="S1API (Forked by Bars)" Assembly="S1API.Il2Cpp.MelonLoader" AssemblyMono="S1API.Mono.MelonLoader" />
+    <RequirementsName Include="ifBars-SteamNetworkLib_Il2Cpp" Skip="a library in UserLibs, not a mod" />
+    <RequirementsName Include="DooDesch-ActuallyWorkingEmployees" Melon="Actually Working Employees" Assembly="ActuallyWorkingEmployees" />
+    <RequirementsName Include="DooDesch-Hash" Melon="hash" Assembly="Hash" />
+    <RequirementsName Include="DooDesch-LooseEnds" Melon="Loose Ends" Assembly="LooseEnds" />
+    <RequirementsName Include="DooDesch-MarcosBodyshop" Melon="Marco's Bodyshop" Assembly="MarcosBodyshop" />
+    <RequirementsName Include="DooDesch-NPC_Cards" Melon="NPC Cards" Assembly="NpcCards" />
+    <RequirementsName Include="DooDesch-SideHustle" Melon="Side Hustle" Assembly="SideHustle" />
+  </ItemGroup>
+
+  <UsingTask TaskName="RequirementsFromManifest" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Manifest ParameterType="System.String" Required="true" />
+      <Names ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        if (!File.Exists(Manifest))
+        {
+            Log.LogError(null, "REQ001", null, Manifest, 0, 0, 0, 0,
+                "Requirements: " + Manifest + " is missing. Require.Check reads the dependency minimums from thunderstore/manifest.json; set RequirementsManifest when it lives elsewhere.");
+            return false;
+        }
+        string json;
+        try { json = File.ReadAllText(Manifest); }
+        catch (Exception e)
+        {
+            Log.LogError(null, "REQ002", null, Manifest, 0, 0, 0, 0, "Requirements: " + Manifest + " could not be read: " + e.Message);
+            return false;
+        }
+        Match list = Regex.Match(json, "\"dependencies\"\\s*:\\s*\\[([^\\]]*)\\]");
+        if (!list.Success)
+        {
+            Log.LogError(null, "REQ002", null, Manifest, 0, 0, 0, 0, "Requirements: " + Manifest + " has no readable \"dependencies\" array.");
+            return false;
+        }
+
+        var map = new Dictionary<string, ITaskItem>(StringComparer.OrdinalIgnoreCase);
+        if (Names != null) foreach (ITaskItem n in Names) map[n.ItemSpec] = n;
+
+        Func<string, string> lit = s => s == null ? "null" : "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        var rows = new List<string>();
+        var shown = new List<string>();
+        bool failed = false;
+        foreach (Match entry in Regex.Matches(list.Groups[1].Value, "\"([^\"]*)\""))
+        {
+            string dep = entry.Groups[1].Value;
+            Match parts = Regex.Match(dep, "^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)-(\\d+\\.\\d+\\.\\d+)$");
+            if (!parts.Success)
+            {
+                Log.LogError(null, "REQ003", null, Manifest, 0, 0, 0, 0, "Requirements: dependency '" + dep + "' is not Owner-Package-Major.Minor.Patch.");
+                failed = true;
+                continue;
+            }
+            string package = parts.Groups[1].Value + "-" + parts.Groups[2].Value;
+            string version = parts.Groups[3].Value;
+            ITaskItem known;
+            map.TryGetValue(package, out known);
+            string skip = known == null ? "" : known.GetMetadata("Skip");
+            if (skip.Length > 0)
+            {
+                Log.LogMessage(MessageImportance.Low, "Requirements: " + package + " is not checked (" + skip + ").");
+                continue;
+            }
+            string melon = known == null ? "" : known.GetMetadata("Melon");
+            if (melon.Length == 0)
+            {
+                if (!string.Equals(parts.Groups[1].Value, "DooDesch", StringComparison.Ordinal))
+                {
+                    Log.LogError(null, "REQ004", null, Manifest, 0, 0, 0, 0,
+                        "Requirements: " + package + " has no MelonInfo name. Add <RequirementsName Include=\"" + package + "\" Melon=\"...\" /> (or Skip=\"reason\") to Workspace/build/Requirements.props or the mod's csproj.");
+                    failed = true;
+                    continue;
+                }
+                melon = parts.Groups[2].Value;
+            }
+            string asm = known == null ? "" : known.GetMetadata("Assembly");
+            string asmMono = known == null ? "" : known.GetMetadata("AssemblyMono");
+            if (asmMono.Length == 0) asmMono = asm;
+            string args = lit(package) + ", " + lit(melon) + ", " + lit(version) + ", ";
+            if (asm == asmMono)
+                rows.Add("            new Dependency(" + args + lit(asm.Length == 0 ? null : asm) + "),");
+            else
+            {
+                rows.Add("#if MONO");
+                rows.Add("            new Dependency(" + args + lit(asmMono) + "),");
+                rows.Add("#else");
+                rows.Add("            new Dependency(" + args + lit(asm.Length == 0 ? null : asm) + "),");
+                rows.Add("#endif");
+            }
+            shown.Add(melon + " " + version);
+        }
+        if (failed) return false;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated /> Written by Workspace/build/Requirements.props from " + Path.GetFileName(Path.GetDirectoryName(Manifest)) + "/" + Path.GetFileName(Manifest) + ".");
+        sb.AppendLine("#nullable disable");
+        sb.AppendLine("namespace DooDesch.Requirements");
+        sb.AppendLine("{");
+        sb.AppendLine("    internal static partial class Require");
+        sb.AppendLine("    {");
+        sb.AppendLine("        private static readonly Dependency[] Manifest =");
+        sb.AppendLine("        {");
+        foreach (string row in rows) sb.AppendLine(row);
+        sb.AppendLine("        };");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        string text = sb.ToString();
+
+        Directory.CreateDirectory(Path.GetDirectoryName(OutputFile));
+        if (!File.Exists(OutputFile) || File.ReadAllText(OutputFile) != text) File.WriteAllText(OutputFile, text);
+        Log.LogMessage(MessageImportance.High, "Requirements: " + (shown.Count == 0 ? "no dependency to check" : string.Join(", ", shown)) + " from " + Manifest);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="RequirementsFromManifest" BeforeTargets="BeforeCompile;CoreCompile">
+    <PropertyGroup>
+      <RequirementsManifest Condition="'$(RequirementsManifest)' == ''">$(MSBuildProjectDirectory)\thunderstore\manifest.json</RequirementsManifest>
+      <RequirementsManifestFile>$(IntermediateOutputPath)RequirementsManifest.g.cs</RequirementsManifestFile>
+    </PropertyGroup>
+    <RequirementsFromManifest Manifest="$(RequirementsManifest)" Names="@(RequirementsName)" OutputFile="$(RequirementsManifestFile)" />
+    <ItemGroup>
+      <Compile Include="$(RequirementsManifestFile)" />
+      <FileWrites Include="$(RequirementsManifestFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

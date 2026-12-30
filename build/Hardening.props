@@ -1,0 +1,52 @@
+<Project>
+
+  <!--
+    Hardening.props - shared release-hardening for DooDesch Schedule I mods.
+
+    A mod opts in with two dual-path Import lines in its .csproj (local sibling vs CI subfolder), e.g.:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/Hardening.props" Condition="Exists('$(MSBuildThisFileDirectory)../Workspace/build/Hardening.props')" />
+        <Import Project="$(MSBuildThisFileDirectory)Workspace/build/Hardening.props" Condition="Exists('$(MSBuildThisFileDirectory)Workspace/build/Hardening.props')" />
+
+    Effect:
+      - Release ships no debug info: DebugType=none strips the PE debug directory and the embedded absolute
+        PDB build path (local F:\... or CI /home/runner/...) from the public DLL.
+      - Fills assembly identity (Company/Authors/Product/Copyright) so the unsigned mod DLL reads as a real,
+        attributable build instead of an anonymous binary.
+      - Adds the AI disclosure attributes AI_Assisted_Creation and AI_Model_Vendor as AssemblyMetadata.
+
+    Both cut the antivirus false-positive heuristic surface (a fresh, larger, low-trust DLL tipped a
+    heuristic engine over its "suspicious" threshold on Personify 1.1.1; 1.1.2 with this hardening scanned
+    clean). No runtime effect. A mod can override any value by setting it itself before the import.
+  -->
+
+  <PropertyGroup>
+    <Company Condition="'$(Company)' == ''">DooDesch</Company>
+    <Authors Condition="'$(Authors)' == ''">DooDesch</Authors>
+    <Product Condition="'$(Product)' == ''">$(MSBuildProjectName)</Product>
+    <Copyright Condition="'$(Copyright)' == ''">Copyright © DooDesch</Copyright>
+    <Deterministic>true</Deterministic>
+    <!-- CI checks this repo out as Workspace/ inside the mod's project folder. The SDK would list every file in it as a
+         None item, and MSBuild looks for references among those items BEFORE it reads their HintPath: with lib/ and
+         lib-0.4.9f5/ side by side it takes the DLLs of lib-0.4.9f5/, whatever WorkspaceLibPath says. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Workspace/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!--
+    AI disclosure in the assembly itself: generative AI tools help write these mods. The two
+    attributes land in the DLL metadata, so a tool or a person that reads the DLL sees it without
+    the README. The README carries the same statement in words.
+  -->
+  <ItemGroup>
+    <AssemblyMetadata Include="AI_Assisted_Creation" Value="This assembly was partially created with the assistance of Generative AI." />
+    <AssemblyMetadata Include="AI_Model_Vendor" Value="Anthropic/OpenAI" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <!-- The license notice in every DLL: source code yes, decompiled code no (see SourceNotice.props). -->
+  <Import Project="$(MSBuildThisFileDirectory)SourceNotice.props" />
+
+</Project>

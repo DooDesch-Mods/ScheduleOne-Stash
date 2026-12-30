@@ -1,0 +1,56 @@
+<Project>
+
+  <!--
+    ModVersion.props - gives MelonInfo the version that is really built.
+
+    MelonInfo is an attribute and needs a compile-time constant. As a literal in Core.cs it stays behind when a
+    release raises the version property, and MelonLoader, mod managers and update checks read ONLY the attribute.
+    So this file writes a small generated file with $(Version) as a const before every compile and compiles it in.
+
+    A mod opts in with ONE line, placed AFTER its <Compile Remove="Workspace/**/*.cs" /> ItemGroup:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/ModVersion.props"
+                Condition="Exists('$(MSBuildThisFileDirectory)../Workspace/build/ModVersion.props')" />
+
+    $(Version) comes from the release tag, through -p:Version in the CI build. The csproj only carries a 0.0.0-dev
+    fallback that nobody bumps. That is why $(Version) is read inside the target and not at import time.
+
+    Use in Core.cs, without a version literal:
+        [assembly: MelonInfo(typeof(MyMod.Core), "MyMod", DooDesch.ModVersion.Current, "Me", "https://...")]
+
+    The class is INTERNAL and generated per assembly, so there is no CS0436 when a mod references another consumer's
+    DLL. The file lands in obj and is only rewritten when the version changes, so builds stay incremental.
+  -->
+
+  <Target Name="GenerateModVersion" BeforeTargets="BeforeCompile;CoreCompile">
+
+    <!-- Read inside the target, not at import time: $(Version) is set by then, wherever the import stands. -->
+    <PropertyGroup>
+      <ModVersionValue Condition="'$(Version)' != ''">$(Version)</ModVersionValue>
+      <ModVersionValue Condition="'$(ModVersionValue)' == ''">1.0.0</ModVersionValue>
+      <ModVersionFile>$(IntermediateOutputPath)ModVersion.g.cs</ModVersionFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <ModVersionLine Include="// &lt;auto-generated /&gt; Written by Workspace/build/ModVersion.props from $(Version) - set by the release tag, 0.0.0-dev locally." />
+      <ModVersionLine Include="namespace DooDesch" />
+      <ModVersionLine Include="{" />
+      <ModVersionLine Include="    internal static class ModVersion" />
+      <ModVersionLine Include="    {" />
+      <ModVersionLine Include="        internal const string Current = &quot;$(ModVersionValue)&quot;%3B" />
+      <ModVersionLine Include="    }" />
+      <ModVersionLine Include="}" />
+    </ItemGroup>
+
+    <WriteLinesToFile File="$(ModVersionFile)" Lines="@(ModVersionLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <ItemGroup>
+      <Compile Include="$(ModVersionFile)" />
+      <FileWrites Include="$(ModVersionFile)" />
+    </ItemGroup>
+
+  </Target>
+
+  <!-- Every mod warns about a too old MelonLoader (see LoaderCheck.props). -->
+  <Import Project="$(MSBuildThisFileDirectory)LoaderCheck.props" Condition="'$(MelonLoaderCheckImported)' != 'true'" />
+
+</Project>

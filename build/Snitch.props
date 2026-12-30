@@ -1,0 +1,56 @@
+<Project>
+
+  <!--
+    Snitch.props - opt-in profiler wiring for a Schedule I MelonLoader mod (DEBUG only).
+
+    A mod opts in with ONE line, right after <Project Sdk="Microsoft.NET.Sdk">:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/Snitch.props" />
+
+    Effect: a Debug build defines SNITCH and compiles the Snitch shim (../Snitch/Snitch.Api/Snitch.cs) and the mod's own
+    Snitch/Probe.cs into the assembly. A Release DLL contains no Snitch types.
+
+    It is optional. Debug without Snitch:
+        dotnet build -c Debug /p:EnableSnitch=false
+
+    The paths use $(MSBuildProjectDirectory), the folder of the IMPORTING mod, because the Snitch repo is a sibling of
+    every mod folder. The shim used to live in ../Snitch.Api/; both places are checked.
+  -->
+
+  <PropertyGroup>
+    <!-- On in Debug, otherwise off; the command line overrides it. -->
+    <EnableSnitch Condition="'$(EnableSnitch)' == '' and '$(Configuration)' == 'Debug'">true</EnableSnitch>
+    <EnableSnitch Condition="'$(EnableSnitch)' == ''">false</EnableSnitch>
+
+    <!-- Where the shim is: new place first, old one as fallback. Empty = not found. -->
+    <SnitchShimPath Condition="Exists('$(MSBuildProjectDirectory)\..\Snitch\Snitch.Api\Snitch.cs')">$(MSBuildProjectDirectory)\..\Snitch\Snitch.Api\Snitch.cs</SnitchShimPath>
+    <SnitchShimPath Condition="'$(SnitchShimPath)' == '' and Exists('$(MSBuildProjectDirectory)\..\Snitch.Api\Snitch.cs')">$(MSBuildProjectDirectory)\..\Snitch.Api\Snitch.cs</SnitchShimPath>
+
+    <!--
+      No shim, no Snitch, even with EnableSnitch on. Otherwise SNITCH is defined without the shim and the mod's
+      Probe.cs compiles against types that do not exist.
+    -->
+    <EnableSnitch Condition="'$(SnitchShimPath)' == ''">false</EnableSnitch>
+  </PropertyGroup>
+
+  <!-- The SNITCH symbol, only when active. Appends, never overwrites. -->
+  <PropertyGroup Condition="'$(EnableSnitch)' == 'true'">
+    <DefineConstants>$(DefineConstants);SNITCH</DefineConstants>
+  </PropertyGroup>
+
+  <!-- The shim, only when active; path resolved above. -->
+  <ItemGroup Condition="'$(EnableSnitch)' == 'true'">
+    <Compile Include="$(SnitchShimPath)" Link="Snitch.cs" />
+  </ItemGroup>
+
+  <!-- Say it when Snitch is off because the shim is missing. -->
+  <Target Name="SnitchShimMissingWarning" BeforeTargets="CoreCompile"
+          Condition="'$(SnitchShimPath)' == '' and '$(Configuration)' == 'Debug'">
+    <Message Importance="high" Text="Snitch: shim not found (neither ..\Snitch\Snitch.Api\ nor ..\Snitch.Api\) - this Debug build has no profiler." />
+  </Target>
+
+  <!-- Keep the mod's own probe out of builds without Snitch (the SDK glob would add it). -->
+  <ItemGroup Condition="'$(EnableSnitch)' != 'true'">
+    <Compile Remove="Snitch\Probe.cs" />
+  </ItemGroup>
+
+</Project>
