@@ -1,5 +1,8 @@
 # Game/MelonLoader DLLs copied in for local builds - NEVER commit these (they are TVGS/third-party binaries).
-lib/
+# The single-file APIs in lib/*-api are source and are committed.
+/lib/*
+!/lib/*-api/
+/lib-*
 
 # Build output
 bin/

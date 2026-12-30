@@ -1,0 +1,25 @@
+<Project>
+
+  <!--
+    DooDeschUI.props - shared in-game UI design system (namespace DooDesch.UI) for Schedule I MelonLoader mods.
+
+    A mod opts in with ONE line, right after <Project Sdk="Microsoft.NET.Sdk">:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/DooDeschUI.props" />
+
+    Effect: compiles Workspace/ui/*.cs into the mod assembly as linked source. No extra DLL, no PackageReference.
+    Builds on S1API.UI.UIFactory + UnityEngine.UI, which every mod references anyway. Tokens (dark violet),
+    ColorBlock states, toast and banner.
+
+    Paths use $(MSBuildThisFileDirectory), the folder of THIS file, with the ui sources next to it under ..\ui. That
+    resolves with Workspace as a sibling of the mod (local) and as a subfolder of the mod checkout (CI).
+  -->
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\ui\Theme.cs" Link="UI\Theme.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\ui\Interactions.cs" Link="UI\Interactions.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\ui\Components.cs" Link="UI\Components.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\ui\SmoothScroll.cs" Link="UI\SmoothScroll.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\ui\HudPrimitives.cs" Link="UI\HudPrimitives.cs" />
+  </ItemGroup>
+
+</Project>

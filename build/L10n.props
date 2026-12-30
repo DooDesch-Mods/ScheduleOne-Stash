@@ -1,0 +1,44 @@
+<Project>
+
+  <!--
+    L10n.props - shared gettext-style localization primitive (namespace DooDesch.Localization) for Schedule I
+    MelonLoader mods.
+
+    A mod opts in with ONE line, placed AFTER its <Compile Remove="Workspace/**/*.cs" /> ItemGroup, or CI strips the
+    linked file again:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/L10n.props"
+                Condition="Exists('$(MSBuildThisFileDirectory)../Workspace/build/L10n.props')" />
+
+    Use in the mod:
+      1. Wrap literals the player sees in L10n.T("English text"). The English text IS the key.
+         Lines with runtime values are format strings: L10n.T("Pay ${0}", fee).
+      2. One file per language, Localization/<code>.json ("English text": "translation"), is embedded and loaded
+         without code. Or in OnInitializeMelon:
+         L10n.Register("de", new Dictionary<string,string> { ["English text"] = "German text", ... });
+      3. A missing key or language falls back to the English text.
+
+    Language: the MelonPreferences override "DooDesch"/"Language" (auto | en | de | ...), shared by all consumers.
+    With auto it is the game's language setting (from 0.4.8, PlayerPrefs "Locale"), otherwise the OS language.
+    A language change in the game applies from the next L10n.T; L10n.Changed reports it for open UI.
+
+    The class is INTERNAL and compiled into each consumer separately, so there is no CS0436 even when one mod
+    references the DLL of another consumer. Needs only MelonLoader + UnityEngine.CoreModule. Same source for IL2CPP
+    and Mono.
+  -->
+
+  <!-- Lets Requirements.props skip its own import of this file. -->
+  <PropertyGroup>
+    <DooDeschL10nImported>true</DooDeschL10nImported>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\l10n\L10n.cs" Link="Localization\L10n.cs" />
+    <!-- Shipped translations: Localization/<code>.json in the mod folder (fr.json, ja.json, ...). L10n loads every
+         resource named *.l10n.<code>.json by itself, so a new language needs no code. -->
+    <EmbeddedResource Include="Localization\*.json" LogicalName="$(AssemblyName).l10n.%(Filename).json" />
+  </ItemGroup>
+
+  <!-- Every mod warns about a too old MelonLoader (see LoaderCheck.props). -->
+  <Import Project="$(MSBuildThisFileDirectory)LoaderCheck.props" Condition="'$(MelonLoaderCheckImported)' != 'true'" />
+
+</Project>

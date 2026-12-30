@@ -1,0 +1,28 @@
+<Project>
+
+  <!--
+    ForeignPatches.props - shared helper that removes a foreign mod's direct Harmony patch from a vanilla method our
+    mod needs (namespace DooDesch.Patching, class ForeignPatches). Call pattern: patching/ForeignPatches.cs.
+
+    A mod opts in with ONE import, placed AFTER its <Compile Remove="Workspace/**/*.cs" /> ItemGroup, or CI strips
+    the linked file again:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/ForeignPatches.props"
+                Condition="Exists('$(MSBuildThisFileDirectory)../Workspace/build/ForeignPatches.props')" />
+        <Import Project="$(MSBuildThisFileDirectory)Workspace/build/ForeignPatches.props"
+                Condition="Exists('$(MSBuildThisFileDirectory)Workspace/build/ForeignPatches.props')" />
+
+    The class is INTERNAL and compiled into each consumer separately, so two mods never clash (no CS0436).
+    Needs only MelonLoader and HarmonyLib, which every mod references. Same source for IL2CPP and Mono.
+  -->
+
+  <PropertyGroup>
+    <DooDeschForeignPatchesImported>true</DooDeschForeignPatchesImported>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Remove first: importing this file twice must not list the file twice. -->
+    <Compile Remove="$(MSBuildThisFileDirectory)..\patching\ForeignPatches.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\patching\ForeignPatches.cs" Link="Patching\ForeignPatches.cs" />
+  </ItemGroup>
+
+</Project>

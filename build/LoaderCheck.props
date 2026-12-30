@@ -1,0 +1,78 @@
+<Project>
+
+  <!--
+    LoaderCheck.props - warns the player when their MelonLoader is older than our minimum (loader/LoaderCheck.cs).
+
+    A mod needs nothing: L10n.props and ModVersion.props import this file, and the check starts by itself. A mod that
+    uses neither imports it directly, AFTER its <Compile Remove="Workspace/**/*.cs" /> ItemGroup.
+
+    Opt out with <MelonLoaderCheck>false</MelonLoaderCheck> before the import. Projects named *.Boot are plugins
+    that come with a mod, and the mod carries the check.
+
+    A Thunderstore build (-p:StoreBuild=thunderstore) leaves the file out: the moderators flag its download link and
+    window as an update check, and mod managers keep MelonLoader current there anyway. GitHub and Nexus builds keep it.
+
+    A mod that needs a newer MelonLoader than the default sets <MelonLoaderMinimum>0.7.5</MelonLoaderMinimum> anywhere in
+    its project file. Three numbers; LOADER002 stops the build on anything else.
+
+    LOADER001: a [ModuleInitializer] anywhere in the assembly makes MelonLoader 0.7.0 and 0.7.1 refuse the DLL on IL2CPP
+    (BadImageFormatException) before any code runs, so the warning could never appear. Release builds stop, Debug
+    builds only warn. Use the static constructor of the MelonMod class instead: MelonLoader creates every mod before it
+    initialises the first one.
+  -->
+
+  <PropertyGroup>
+    <MelonLoaderCheckImported>true</MelonLoaderCheckImported>
+    <MelonLoaderCheck Condition="'$(StoreBuild)' == 'thunderstore'">false</MelonLoaderCheck>
+    <MelonLoaderCheck Condition="'$(MelonLoaderCheck)' == '' AND $(MSBuildProjectName.EndsWith('.Boot'))">false</MelonLoaderCheck>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MelonLoaderCheck)' != 'false'">
+    <Compile Include="$(MSBuildThisFileDirectory)..\loader\LoaderCheck.cs" Link="Loader\LoaderCheck.cs" />
+  </ItemGroup>
+
+  <!-- In a target, so the property counts no matter where the project sets it. -->
+  <Target Name="MelonLoaderCheckMinimum" BeforeTargets="GetAssemblyAttributes;CoreGenerateAssemblyInfo;GenerateAssemblyInfo"
+          Condition="'$(MelonLoaderCheck)' != 'false' And '$(MelonLoaderMinimum)' != ''">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(MelonLoaderMinimum)', '^\d+\.\d+\.\d+$'))" Code="LOADER002"
+           Text="MelonLoaderMinimum is '$(MelonLoaderMinimum)', expected three numbers such as 0.7.5." />
+    <Error Condition="'$(GenerateAssemblyInfo)' == 'false'" Code="LOADER002"
+           Text="MelonLoaderMinimum needs the generated assembly info, which this project turns off. Add [assembly: AssemblyMetadata(&quot;MelonLoaderCheck.Minimum&quot;, &quot;$(MelonLoaderMinimum)&quot;)] to its source and drop the property." />
+    <ItemGroup>
+      <AssemblyMetadata Include="MelonLoaderCheck.Minimum" Value="$(MelonLoaderMinimum)" />
+    </ItemGroup>
+  </Target>
+
+  <UsingTask TaskName="FindModuleInitializers" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Found ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // An attribute at the start of a line; comments that mention it start with / or *.
+        var attribute = new Regex(@"^\s*\[[^\]/]*\bModuleInitializer(Attribute)?\b", RegexOptions.Multiline);
+        foreach (ITaskItem source in Sources)
+        {
+            string path = source.GetMetadata("FullPath");
+            if (File.Exists(path) && attribute.IsMatch(File.ReadAllText(path)))
+                Found = (Found == null ? "" : Found + ", ") + source.ItemSpec;
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="MelonLoaderCheckGuard" BeforeTargets="CoreCompile" Condition="'$(MelonLoaderCheck)' != 'false'">
+    <FindModuleInitializers Sources="@(Compile)">
+      <Output TaskParameter="Found" PropertyName="_LoaderCheckInitializers" />
+    </FindModuleInitializers>
+    <Error Condition="'$(_LoaderCheckInitializers)' != '' AND '$(Configuration)' == 'Release'" Code="LOADER001"
+           Text="[ModuleInitializer] in $(_LoaderCheckInitializers): MelonLoader 0.7.0 and 0.7.1 refuse this DLL, so its players never see the update warning. See Workspace/build/LoaderCheck.props." />
+    <Warning Condition="'$(_LoaderCheckInitializers)' != '' AND '$(Configuration)' != 'Release'" Code="LOADER001"
+             Text="[ModuleInitializer] in $(_LoaderCheckInitializers): a Release build with this fails. See Workspace/build/LoaderCheck.props." />
+  </Target>
+
+</Project>

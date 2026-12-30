@@ -8,8 +8,10 @@ The **Stash** is the public, MIT-licensed source that several DooDesch Schedule 
 actual mod logic lives in the open - some mods (like [FullHouse](https://github.com/DooDesch-Mods/ScheduleOne-FullHouse))
 are basically just this shared engine plus packaging, so without the Stash their repo would look empty.
 
-The private build workspace (the decompiled game, the game's managed DLLs, internal design docs) stays private -
-none of that is needed to read or edit the source here.
+It also has the shared build files and helpers that nearly all of my mods compile in. With them you can
+[build a mod from source](#build-a-mod-from-source).
+
+My build workspace stays private because it holds the game's DLLs. You use the ones from your own game instead.
 
 ## What's inside
 
@@ -19,9 +21,15 @@ none of that is needed to read or edit the source here.
 | `build/FullHouse.props` | One-line linked-source import so a host mod compiles the engine in. |
 | `nudge/Nudge.cs` | Update check - tells the player in the console which of their mods have a newer GitHub release. |
 | `build/Nudge.props` | One-line linked-source import for Nudge (also switches the check off for Thunderstore builds). |
-| `tools/copy-game-libs.ps1` | Helper to copy the game/MelonLoader DLLs you need to build, out of your own Schedule I install. |
+| `build/*.props` | The other build files: version, license notice, dependency check, and one import per helper below. Each file explains itself at the top. |
+| `l10n/`, `loader/`, `requirements/` | Translations, the "MelonLoader is too old" notice, and the check for missing or outdated dependencies. |
+| `compat/`, `patching/` | One DLL for several game versions, and removing another mod's conflicting Harmony patch. |
+| `ui/`, `avatar/`, `transition/` | In-game UI components, NPC looks, and eyes-closed screen transitions. |
+| `lib/*-api/` | The single-file APIs of [Hash](https://github.com/DooDesch-Mods/ScheduleOne-Hash), [Sideload](https://github.com/DooDesch-Mods/ScheduleOne-Sideload) and [Snitch](https://github.com/DooDesch-Mods/ScheduleOne-Snitch). |
+| `tools/copy-game-libs.ps1` | Copies the DLLs you need to build out of your own Schedule I install. |
 
-More shared source will move here over time.
+The files listed in `mirrored-files.txt` are copied here from my workspace automatically. Pull requests for them are
+welcome. I carry the change over by hand, because the next copy overwrites edits made here.
 
 ## Using it in a mod
 
@@ -73,31 +81,34 @@ limit. Players switch it off with `UpdateCheck = false` under `[DooDesch]` in `M
 Nudge never downloads or installs anything - it only tells you. Building with `-p:StoreBuild=thunderstore`
 compiles the endpoint, the HTTP client and the parser out of the DLL entirely and leaves `Watch()` a no-op.
 
-## Building / contributing
+## Build a mod from source
 
-You need two things to build a mod that uses the Stash:
+You need Windows, the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0), and Schedule I (IL2CPP, the
+normal Steam version) with MelonLoader and the mods that your mod requires. Start the game once with them.
 
-1. **This repo + the mod's repo**, checked out as siblings (`Stash/` next to e.g. `FullHouse/`).
-2. **The game's managed DLLs** (Assembly-CSharp, the Il2Cpp interop assemblies, MelonLoader, Steamworks,
-   TextMeshPro). These are game binaries and are NOT redistributed here - grab them from your own Schedule I +
-   MelonLoader install:
+This example builds Yesla. In an empty folder:
 
-   ```powershell
-   # from the Stash folder, point at your Schedule I install:
-   ./tools/copy-game-libs.ps1 -GameRoot "D:\...\steamapps\common\Schedule I"
-   # -> fills Stash/lib/il2cpp/{game,melonloader}
-   ```
-
-Then build the mod pointing at those libs, e.g.:
-
-```
-dotnet build ../FullHouse/FullHouse.csproj -c Release -p:WorkspaceLibPath="<abs path>/Stash/lib"
+```powershell
+git clone https://github.com/DooDesch-Mods/ScheduleOne-Stash Stash
+git clone https://github.com/DooDesch-Mods/ScheduleOne-Yesla
+powershell -ExecutionPolicy Bypass -File Stash/tools/copy-game-libs.ps1 -GameRoot "C:\Program Files (x86)\Steam\steamapps\common\Schedule I"
+dotnet build ScheduleOne-Yesla -c Release
 ```
 
-(The mod csprojs default `WorkspaceLibPath` to the maintainer's private lib folder and fall back to
-`../Stash/lib`, so once you have run the helper the default just works.)
+The DLL is in `ScheduleOne-Yesla/bin/Release/net6.0/`. Copy it into the game's `Mods` folder.
+
+- The script copies DLLs from your game into `Stash/lib` and creates a folder link `Workspace` that points at `Stash`.
+  The mod projects look for the shared files under that name. Your game folder is not changed.
+- Run the script again after an update of the game, MelonLoader or S1API.
+- Clone the Stash into a folder named `Stash`, as above. FullHouse and Side Hustle look for it there.
+- Chassis builds for Mono too. Without the Mono DLLs add `-f net6.0` to the last command.
+- Clipwise, PropHunt, RV Repair Van, Rollin and Snitch still compile against game version 0.4.7. They don't build
+  against the current game yet.
+
+Built something useful? Send me a pull request in the mod's repo.
 
 ## License
 
-MIT - see [LICENSE.md](LICENSE.md). Game assets and the game's own DLLs are not included and remain the
+MIT - see [LICENSE.md](LICENSE.md). The files in `lib/*-api/` are unchanged copies and keep the license of their mod's repo,
+which allows copying them unchanged. Game assets and the game's own DLLs are not included and remain the
 property of TVGS.

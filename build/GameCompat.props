@@ -1,0 +1,42 @@
+<Project>
+
+  <!--
+    GameCompat.props - one mod DLL for Schedule I 0.4.7 and 0.4.8 (namespace DooDesch.Compat, class GameCompat).
+
+    A mod opts in with ONE import, placed AFTER its <Compile Remove="Workspace/**/*.cs" /> ItemGroup, or CI strips
+    the linked file again:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/GameCompat.props"
+                Condition="Exists('$(MSBuildThisFileDirectory)../Workspace/build/GameCompat.props')" />
+        <Import Project="$(MSBuildThisFileDirectory)Workspace/build/GameCompat.props"
+                Condition="Exists('$(MSBuildThisFileDirectory)Workspace/build/GameCompat.props')" />
+
+    The class is INTERNAL and compiled into each consumer separately, so two mods never clash (no CS0436).
+    Needs only MelonLoader. Same source for IL2CPP and Mono.
+  -->
+
+  <PropertyGroup>
+    <DooDeschGameCompatImported>true</DooDeschGameCompatImported>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Remove first: importing this file twice (a mod's own import plus AvatarLayers.props) must not list the file twice. -->
+    <Compile Remove="$(MSBuildThisFileDirectory)..\compat\GameCompat.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\compat\GameCompat.cs" Link="Compat\GameCompat.cs" />
+  </ItemGroup>
+
+  <!-- 0.4.8 adds SetMessage(LocalizedString) and similar overloads beside the string ones. To pick an overload the
+       compiler must see Unity.Localization (CS0012). The 0.4.7 references have no such file, so the reference drops
+       out there and the shipped DLL binds the string overload, which both versions have. Item conditions run after
+       all properties, so GameManagedPath from the csproj is already set. -->
+  <ItemGroup Condition="'$(GameManagedPath)' != '' And Exists('$(GameManagedPath)/Unity.Localization.dll') And '@(Reference->AnyHaveMetadataValue(`Identity`, `Unity.Localization`))' != 'true'">
+    <Reference Include="Unity.Localization"><HintPath>$(GameManagedPath)/Unity.Localization.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <!-- Projects without GameManagedPath point WorkspaceLibPath at lib (game under il2cpp/game) or at lib/il2cpp. -->
+  <ItemGroup Condition="'$(GameManagedPath)' == '' And Exists('$(WorkspaceLibPath)/il2cpp/game/Unity.Localization.dll') And '@(Reference->AnyHaveMetadataValue(`Identity`, `Unity.Localization`))' != 'true'">
+    <Reference Include="Unity.Localization"><HintPath>$(WorkspaceLibPath)/il2cpp/game/Unity.Localization.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(GameManagedPath)' == '' And Exists('$(WorkspaceLibPath)/game/Unity.Localization.dll') And '@(Reference->AnyHaveMetadataValue(`Identity`, `Unity.Localization`))' != 'true'">
+    <Reference Include="Unity.Localization"><HintPath>$(WorkspaceLibPath)/game/Unity.Localization.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+</Project>

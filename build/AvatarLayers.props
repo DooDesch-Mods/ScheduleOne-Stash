@@ -1,0 +1,27 @@
+<Project>
+
+  <!--
+    AvatarLayers.props - shared avatar helpers (namespace DooDesch.AvatarKit) for Schedule I MelonLoader mods:
+    AvatarLook puts an AvatarSettings-shaped look on an avatar under the 0.4.7 avatar system and registers custom
+    PNG layers; AvatarLayerSlots keeps a look inside the 8 body / 6 face layer budget.
+
+    A mod opts in with the same dual-path Exists() pair used for DooDeschUI.props, right after
+    <Project Sdk="Microsoft.NET.Sdk">:
+        <Import Project="$(MSBuildThisFileDirectory)../Workspace/build/AvatarLayers.props" Condition="Exists(...)" />
+        <Import Project="$(MSBuildThisFileDirectory)Workspace/build/AvatarLayers.props" Condition="Exists(...)" />
+
+    Compiles Workspace/avatar/AvatarLayerSlots.cs and AvatarLook.cs as linked source - no extra DLL. Needs
+    Assembly-CSharp, Il2CppScheduleOne.Core (NakedAppearance, AvatarObject) and UnityEngine.AnimationModule.
+
+    AvatarLook reaches members that differ between game 0.4.7 and 0.4.8 through DooDesch.Compat.GameCompat, so this
+    file imports GameCompat.props itself unless the mod already did (DooDeschGameCompatImported).
+  -->
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\avatar\AvatarLayerSlots.cs" Link="Avatar\AvatarLayerSlots.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\avatar\AvatarLook.cs" Link="Avatar\AvatarLook.cs" />
+  </ItemGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)GameCompat.props" Condition="'$(DooDeschGameCompatImported)' != 'true'" />
+
+</Project>
